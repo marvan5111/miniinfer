@@ -1,0 +1,33 @@
+name: release
+# Builds a portable Linux binary and attaches it to a GitHub release.
+# Run it by pushing a tag:  git tag v0.1.0 && git push origin v0.1.0   (or from the Actions tab: Run workflow)
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update (for example v0.1.0)"
+        required: true
+permissions:
+  contents: write
+jobs:
+  linux-binary:
+    # An older Ubuntu, so the binary also runs on hosts with an older C library.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (generic x86-64; the int8 AVX2 kernel is chosen at run time)
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64"
+        run: cargo build --release
+      - name: Check it runs
+        run: ./target/release/miniinfer --help
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          cp target/release/miniinfer miniinfer-linux-x86_64
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Linux x86-64 binary of miniinfer."
+          gh release upload "$TAG" miniinfer-linux-x86_64 --clobber

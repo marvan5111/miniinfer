@@ -107,7 +107,8 @@ template compared with Hugging Face's (identical ids). What is **not** done: an 
 
 `GET /` serves a chat page (one HTML file, no build step, streaming with a stop button, shows tokens per second and how much of the prompt
 came from the cache). A `Dockerfile` packages the binary with a small chat model, and `DEPLOY.md` explains putting it on Hugging Face Spaces,
-any Docker host, or your own computer behind a tunnel. For public use there are two limits: `--max-in-flight` (excess requests get a
+any Docker host, or your own computer behind a tunnel. A Gradio Space variant (`deploy/huggingface-gradio`) needs no paid plan: it downloads
+the release binary built by `.github/workflows/release.yml` and puts a Gradio chat window in front of the Rust server (tested locally in headless Chrome). For public use there are two limits: `--max-in-flight` (excess requests get a
 503 immediately; the page shows a "busy" message) and `--max-reply-tokens`. Tested with real HTTP requests, and the page itself was driven
 in headless Chrome against the real server (a chat turn, a second turn that reuses the cache, the busy message, clearing the chat).
 The image uses a generic x86-64 build, because the build machine is not the run machine; the int8 AVX2 kernel is still selected at run time,

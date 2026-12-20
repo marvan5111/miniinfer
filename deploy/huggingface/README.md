@@ -4,9 +4,9 @@ emoji: 🦀
 colorFrom: gray
 colorTo: blue
 sdk: docker
-app_port: 7860
+app_port: 8080
 pinned: false
-short_description: A small LLM inference engine written in Rust, with a chat page
+short_description: A small LLM inference engine written in Rust
 ---
 
 # miniinfer

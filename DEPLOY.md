@@ -13,6 +13,33 @@ Built-in limits for a public page (flags of `miniinfer serve`, set in the `Docke
 - The page and API have no login and no per-visitor rate limit. The server does not store prompts or replies.
   (The host may keep its own logs.) That is fine for a small demo, not for a service.
 
+## Option IBM: IBM Cloud Code Engine (recommended if you have IBM Cloud credit)
+
+Code Engine runs a container image behind an https address and can scale it down to zero when nobody is using it, so you pay
+only while the demo is being used. The page you get is the project's own chat page (`src/ui.html`).
+
+Cost (list prices shown on IBM's Code Engine page; check your region): about $0.00003431 per vCPU-second and $0.00000356 per
+GB-second, after an always-free allowance of 100,000 vCPU-seconds and 200,000 GB-seconds a month. For 2 vCPU and 4 GB that is
+roughly 30 cents per hour **while an instance is running**. Scaled to zero it costs nothing.
+
+1. **Publish the image.** GitHub builds the Docker image, starts it and asks it a question (the `docker-image` workflow), and only
+   then publishes it as `ghcr.io/marvan5111/miniinfer`. Push a tag to run it:
+   ```
+   git tag v0.1.1
+   git push origin v0.1.1
+   ```
+   The run is green only if the container started and answered a chat request.
+2. **Make the image public** (the first publish is private): on github.com open your profile, **Packages**, `miniinfer`,
+   **Package settings**, **Change visibility**, **Public**.
+3. **Create a Code Engine project** at cloud.ibm.com (search for "Code Engine"): choose the region nearest to you.
+4. **Create an application** in the project: container image `ghcr.io/marvan5111/miniinfer:latest`, listening port `8080`,
+   2 vCPU and 4 GB memory, minimum instances `0`, maximum instances `1`. Set the environment variable `MINIINFER_THREADS`
+   to the number of vCPUs you chose.
+5. Open the application's address (shown on its page). The first visit after it was idle takes longer, because the instance
+   has to start first.
+
+To stop all charges, delete the application (or leave it scaled to zero).
+
 ## Option A: Hugging Face Space with the Gradio SDK (works without a paid plan)
 
 Docker Spaces were offered as a paid feature on at least one account, but a Gradio Space is available. The Gradio app
@@ -56,10 +83,10 @@ The `Dockerfile` in the project root works for this, with the front matter file 
 
 ```
 docker build -t miniinfer .
-docker run -p 7860:7860 -e MINIINFER_THREADS=4 miniinfer
+docker run -p 8080:8080 -e MINIINFER_THREADS=4 miniinfer
 ```
 
-Set `MINIINFER_THREADS` to the number of CPU cores. The container listens on `$PORT` (default 7860). Hosts that give
+Set `MINIINFER_THREADS` to the number of CPU cores. The container listens on `$PORT` (default 8080). Hosts that give
 512 MB of RAM are too small.
 
 ## Option C: run it on your own computer and share a temporary link

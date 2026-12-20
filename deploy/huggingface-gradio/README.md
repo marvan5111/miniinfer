@@ -7,7 +7,7 @@ sdk: gradio
 sdk_version: 6.34.0
 app_file: app.py
 pinned: false
-short_description: Chat with a small LLM running on an inference engine written in Rust
+short_description: A small LLM served by an inference engine in Rust
 ---
 
 # miniinfer

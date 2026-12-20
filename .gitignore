@@ -4,3 +4,4 @@ models/
 *.zip
 engine_logits.json
 chat_ids.json
+__pycache__/

@@ -1,5 +1,5 @@
 # Builds miniinfer and bakes a small chat model into the image. Works on any Docker host (Hugging Face Spaces, Fly.io,
-# Render, a VPS). Build:   docker build -t miniinfer .      Run:   docker run -p 7860:7860 miniinfer
+# Render, a VPS). Build:   docker build -t miniinfer .      Run:   docker run -p 8080:8080 miniinfer
 #
 # The build uses a generic x86-64 target instead of the .cargo/config.toml setting `target-cpu=native`, because the
 # machine that builds the image is not the machine that runs it. The hand-written AVX2 int8 kernel is chosen at run
@@ -18,6 +18,7 @@ RUN mkdir /model && cd /model && for f in config.json model.safetensors tokenize
       curl -L -f -sS -O https://huggingface.co/${MODEL_REPO}/resolve/main/$f; done
 
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.source="https://github.com/marvan5111/miniinfer"
 # Hugging Face Spaces runs containers as user 1000.
 RUN useradd -m -u 1000 user
 COPY --from=build /miniinfer /usr/local/bin/miniinfer
@@ -25,6 +26,6 @@ COPY --from=model --chown=user /model /home/user/model
 USER user
 # Worker threads for the matrix products. Set this to the number of CPU cores of the host.
 ENV MINIINFER_THREADS=2
-ENV PORT=7860
-EXPOSE 7860
+ENV PORT=8080
+EXPOSE 8080
 CMD ["sh", "-c", "miniinfer serve --model /home/user/model --addr 0.0.0.0:${PORT} --quant q8 --ctx 1024 --max-in-flight 6 --max-reply-tokens 300 --model-name SmolLM2-135M-Instruct"]

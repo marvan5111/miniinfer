@@ -1,0 +1,28 @@
+[package]
+name = "miniinfer"
+version = "0.1.0"
+edition = "2021"
+description = "A small LLM inference engine in Rust: mmap weights, KV cache, quantization, serving"
+
+[dependencies]
+memmap2 = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+tokenizers = { version = "0.21", optional = true, default-features = false, features = ["onig"] }
+axum = { version = "0.8", optional = true, default-features = false, features = ["http1", "tokio", "json"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "sync", "macros"] }
+tokio-stream = { version = "0.1", optional = true }
+
+[features]
+default = ["tokenizer", "server"]
+# The Hugging Face tokenizer is optional so the math core builds and tests fast without it.
+tokenizer = ["dep:tokenizers"]
+# OpenAI-compatible HTTP server (needs the tokenizer).
+server = ["tokenizer", "dep:axum", "dep:tokio", "dep:tokio-stream"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = false

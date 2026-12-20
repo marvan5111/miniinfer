@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>miniinfer: chat with a model running in a Rust inference engine</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#272b35; --text:#e6e8ee; --muted:#8b93a5; --accent:#7aa2ff; --user:#1f2a44; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; display:flex; flex-direction:column; height:100vh; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:650; }
+  header .sub { color:var(--muted); font-size:13px; }
+  header a { color:var(--accent); text-decoration:none; }
+  #log { flex:1; overflow-y:auto; padding:20px; max-width:860px; width:100%; margin:0 auto; }
+  .msg { margin:0 0 16px; padding:10px 14px; border-radius:10px; white-space:pre-wrap; word-wrap:break-word; border:1px solid var(--line); }
+  .msg.user { background:var(--user); border-color:#2c3b63; margin-left:12%; }
+  .msg.bot { background:var(--panel); margin-right:12%; }
+  .msg.err { background:#2a1717; border-color:#5c2a2a; color:#ffb4b4; }
+  .meta { color:var(--muted); font-size:12px; margin:-10px 0 16px 4px; margin-right:12%; }
+  .hint { color:var(--muted); text-align:center; margin-top:8vh; }
+  .hint button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:4px; cursor:pointer; font:inherit; }
+  .hint button:hover { border-color:var(--accent); }
+  footer { border-top:1px solid var(--line); padding:12px 20px 16px; }
+  .bar { max-width:860px; margin:0 auto; display:flex; gap:8px; }
+  textarea { flex:1; resize:none; height:46px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:11px 12px; font:inherit; }
+  textarea:focus { outline:none; border-color:var(--accent); }
+  button.main { background:var(--accent); color:#0b1020; border:0; border-radius:10px; padding:0 18px; font-weight:650; cursor:pointer; }
+  button.main:disabled { opacity:.5; cursor:default; }
+  .opts { max-width:860px; margin:8px auto 0; display:flex; gap:18px; color:var(--muted); font-size:12px; flex-wrap:wrap; align-items:center; }
+  .opts input[type=range] { vertical-align:middle; width:110px; }
+  .opts button { background:none; border:0; color:var(--accent); cursor:pointer; font:inherit; padding:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>miniinfer</h1>
+  <span class="sub" id="model">connecting…</span>
+  <span class="sub">A small language model running on an inference engine written from scratch in Rust. This is a very small model, so answers are short and often wrong.</span>
+</header>
+<div id="log"></div>
+<footer>
+  <div class="bar">
+    <textarea id="box" placeholder="Ask something…  (Enter to send, Shift+Enter for a new line)"></textarea>
+    <button class="main" id="send">Send</button>
+  </div>
+  <div class="opts">
+    <label>temperature <input type="range" id="temp" min="0" max="1.5" step="0.1" value="0.5"> <span id="tv">0.5</span></label>
+    <label>max reply tokens <input type="number" id="maxtok" value="200" min="1" max="1000" style="width:64px"></label>
+    <button id="clear">New conversation</button>
+  </div>
+</footer>
+<script>
+const log = document.getElementById('log'), box = document.getElementById('box'), send = document.getElementById('send');
+const temp = document.getElementById('temp'), tv = document.getElementById('tv'), maxtok = document.getElementById('maxtok');
+let history = [], busy = false, controller = null;
+temp.oninput = () => tv.textContent = temp.value;
+
+function add(cls, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls; d.textContent = text; log.appendChild(d);
+  log.scrollTop = log.scrollHeight; return d;
+}
+function meta(text) {
+  const d = document.createElement('div'); d.className = 'meta'; d.textContent = text; log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+function hint() {
+  log.innerHTML = '';
+  const h = document.createElement('div'); h.className = 'hint';
+  h.innerHTML = '<p>Try one of these, or write your own:</p>';
+  ['What is the capital of France?', 'Explain what a KV cache is in two sentences.', 'Write a short poem about the sea.'].forEach(q => {
+    const b = document.createElement('button'); b.textContent = q; b.onclick = () => { box.value = q; go(); }; h.appendChild(b);
+  });
+  log.appendChild(h);
+}
+document.getElementById('clear').onclick = () => { if (controller) controller.abort(); history = []; hint(); };
+
+fetch('/v1/models').then(r => r.json()).then(m => { document.getElementById('model').textContent = m.data[0].id; }).catch(() => {});
+
+async function go() {
+  const text = box.value.trim();
+  if (!text || busy) return;
+  if (!history.length) log.innerHTML = '';
+  box.value = ''; busy = true; send.textContent = 'Stop'; send.disabled = false;
+  history.push({role: 'user', content: text});
+  add('user', text);
+  const bot = add('bot', '…');
+  controller = new AbortController();
+  const t0 = performance.now(); let first = 0, pieces = 0, reply = '', usage = null;
+  try {
+    const res = await fetch('/v1/chat/completions', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, signal: controller.signal,
+      body: JSON.stringify({messages: history, stream: true, stream_options: {include_usage: true},
+        temperature: parseFloat(temp.value), max_tokens: parseInt(maxtok.value) || 200}),
+    });
+    if (!res.ok) {
+      let msg = 'HTTP ' + res.status;
+      try { msg = (await res.json()).error.message; } catch (e) {}
+      bot.className = 'msg err'; bot.textContent = res.status === 503 ? 'The demo is busy right now. Please try again in a few seconds.' : msg;
+      history.pop(); return;
+    }
+    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const {done, value} = await reader.read(); if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim(); if (data === '[DONE]') continue;
+        const ev = JSON.parse(data);
+        if (ev.error) throw new Error(ev.error.message);
+        if (ev.usage) usage = ev.usage;
+        const piece = ev.choices && ev.choices[0] && ev.choices[0].delta && ev.choices[0].delta.content;
+        if (piece) { if (!first) first = performance.now(); reply += piece; pieces++; bot.textContent = reply; log.scrollTop = log.scrollHeight; }
+      }
+    }
+    if (!reply) bot.textContent = '(empty reply)';
+    history.push({role: 'assistant', content: reply});
+    const secs = first ? (performance.now() - first) / 1000 : 0;
+    const parts = [];
+    if (usage) parts.push(usage.completion_tokens + ' tokens');
+    if (usage && secs > 0.05 && usage.completion_tokens > 1) parts.push(((usage.completion_tokens - 1) / secs).toFixed(0) + ' tokens/s');
+    if (first) parts.push('first token after ' + ((first - t0) / 1000).toFixed(2) + ' s');
+    if (usage && usage.prompt_tokens_details) parts.push(usage.prompt_tokens_details.cached_tokens + ' of ' + usage.prompt_tokens + ' prompt tokens reused from cache');
+    meta(parts.join('  ·  '));
+  } catch (e) {
+    if (e.name === 'AbortError') { bot.textContent = reply || '(stopped)'; if (reply) history.push({role: 'assistant', content: reply}); else history.pop(); }
+    else { bot.className = 'msg err'; bot.textContent = 'Error: ' + e.message; history.pop(); }
+  } finally { busy = false; controller = null; send.textContent = 'Send'; box.focus(); }
+}
+send.onclick = () => busy ? controller.abort() : go();
+box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
+hint();
+</script>
+</body>
+</html>
